@@ -4,7 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>每日工作台</title>
-<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="theme-color" content="#1F4E79">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
 :root{--navy:#1F4E79;--blue:#2B6CA3;--bg:#f4f7fb;--line:#dbe3ee;--ok:#2e8b57;--warn:#fff4d6}
 *{box-sizing:border-box}
@@ -52,9 +57,9 @@ label{display:block;font-weight:700;margin:10px 0 4px}
 <div class="wrap" id="app"><div class="center">載入中…</div></div>
 <div id="msg"></div>
 <script>
-const LIFF_ID = "2012898129-tVMO2Oym";
+const GOOGLE_CLIENT_ID = "327895460986-38ci48449lo052565vbefkkhmvfphk04.apps.googleusercontent.com";
 const API = "https://script.google.com/macros/s/AKfycbwoTJOJ4SVClR-sXCHidHcEGrUYVlUKsVjxEZPkyB5xJGwG1OdWLrePITe9cA61Ga-Slw/exec";
-const VERSION = "4.0";
+const VERSION = "5.0";
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -74,26 +79,49 @@ async function api(action, params = {}) {
   const u = new URL(API);
   u.searchParams.set("action", action);
   u.searchParams.set("id_token", token);
+  u.searchParams.set("provider", "google");
   Object.entries(params).forEach(([k, v]) => v !== undefined && u.searchParams.set(k, v));
   const r = await fetch(u.toString());
   const j = await r.json();
-  if (j.code === "unauthorized") { liff.logout(); liff.login(); throw new Error("重新登入"); }
+  if (j.code === "unauthorized") { localStorage.removeItem("wb_token"); token = ""; showLogin("登入已過期，請重新登入"); throw new Error("請重新登入"); }
   return j;
 }
 
-async function boot() {
+const jwtExp = t => { try { return JSON.parse(atob(t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).exp * 1000; } catch { return 0; } };
+
+function showLogin(note) {
+  $("#app").innerHTML = `<div class="center"><h1>每日工作台 <small>v${VERSION}</small></h1>
+    <p class="sub">${esc(note || "請用 Google 帳號登入")}</p><div id="gbtn" style="display:flex;justify-content:center;margin-top:16px"></div></div>`;
+  const init = () => {
+    if (!window.google || !google.accounts) return setTimeout(init, 200);
+    google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, auto_select: true,
+      callback: r => { token = r.credential; localStorage.setItem("wb_token", token); start(); } });
+    google.accounts.id.renderButton($("#gbtn"), { theme: "outline", size: "large", text: "signin_with", locale: "zh-TW" });
+  };
+  init();
+}
+
+function logout() {
+  localStorage.removeItem("wb_token"); token = "";
+  if (window.google && google.accounts) google.accounts.id.disableAutoSelect();
+  showLogin();
+}
+
+function boot() {
+  const t = localStorage.getItem("wb_token");
+  if (t && jwtExp(t) > Date.now() + 60000) { token = t; start(); } else showLogin();
+}
+
+async function start() {
+  $("#app").innerHTML = `<div class="center">載入中…</div>`;
   try {
-    await liff.init({ liffId: LIFF_ID });
-    if (!liff.isLoggedIn()) { liff.login(); return; }
-    token = liff.getIDToken();
     const n = await api("names");
     if (!n.ok) throw new Error(n.error);
     if (!n.me) return renderBind(n.names);
     S.name = n.me.name;
-    const v = new URLSearchParams(location.search).get("view");
-    if (v === "bind") return renderBind(n.names);
     go("today");
   } catch (e) {
+    if (!token) return;
     $("#app").innerHTML = `<div class="center">⚠️ 無法載入：${esc(e.message || e)}<br><br><button class="btn" onclick="location.reload()">重新整理</button></div>`;
   }
 }
@@ -114,7 +142,7 @@ function shell(inner) {
   const isToday = S.date === ymd(new Date());
   $("#app").innerHTML = `
   <h1>每日工作台 <small>v${VERSION}</small></h1>
-  <div class="sub">${esc(S.name)}｜${label(S.date)}${isToday ? "（今天）" : ""}</div>
+  <div class="sub">${esc(S.name)}｜${label(S.date)}${isToday ? "（今天）" : ""}｜<a href="#" onclick="logout();return false">登出</a></div>
   <div class="card nav">
     <button class="btn" id="prev">‹</button>
     <div class="mid">${label(S.date)}<small>${isToday ? "今天" : S.date}</small></div>
