@@ -63,7 +63,7 @@ label{display:block;font-weight:700;margin:10px 0 4px}
 <script>
 const GOOGLE_CLIENT_ID = "327895460986-38ci48449lo052565vbefkkhmvfphk04.apps.googleusercontent.com";
 const API = "https://script.google.com/macros/s/AKfycbwoTJOJ4SVClR-sXCHidHcEGrUYVlUKsVjxEZPkyB5xJGwG1OdWLrePITe9cA61Ga-Slw/exec";
-const VERSION = "5.1";
+const VERSION = "5.2";
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -195,7 +195,7 @@ async function go(tab) {
 
 const taskHtml = (t, edit = true) => `<div class="task ${t.done ? "done" : ""}" data-id="${t.id}">
   ${edit ? `<input type="checkbox" ${t.done ? "checked" : ""}>` : `<span>${t.done ? "✅" : "⬜"}</span>`}
-  <div class="t">${esc(t.text)}<div>${t.cat ? `<span class="tag">${esc(t.cat)}</span>` : ""}${t.project ? `<span class="tag p">${esc(t.project)}</span>` : ""}</div></div>
+  <div class="t">${esc(t.text)}<div>${t.cat ? `<span class="tag">${esc(t.cat)}</span>` : ""}${t.project ? `<span class="tag p">${esc(t.project)}</span>` : ""}</div>${!edit && t.progress ? `<div class="hint">${esc(t.progress)}</div>` : ""}</div>
   ${edit ? `<button class="del" title="刪除">✕</button>` : ""}</div>`;
 
 async function viewToday() {
@@ -235,6 +235,7 @@ async function viewToday() {
 async function viewReport() {
   const r = await api("wb_today", { date: S.date });
   if (!r.ok) throw new Error(r.error);
+  if (r.sync) return viewReportSync(r);
   const doneList = r.tasks.filter(t => t.done).map(t => "・" + t.text).join("\n");
   const rp = r.report || { done: doneList, issue: "", next: r.tasks.filter(t => !t.done).map(t => "・" + t.text).join("\n") };
   $("#body").innerHTML = `<div class="card">
@@ -250,6 +251,41 @@ async function viewReport() {
   };
   $("#copy").onclick = async () => {
     try { await navigator.clipboard.writeText(text()); toast("已複製"); } catch { toast("此環境無法複製，請手動選取"); }
+  };
+}
+
+function logText(tasks, vals) {
+  const g = {};
+  tasks.forEach(t => (g[t.cat || "其他"] = g[t.cat || "其他"] || []).push(t));
+  let i = 0;
+  const NL = String.fromCharCode(10);
+  return S.date + " 工作日誌（" + S.name + "）" + NL + Object.keys(g).map(c => {
+    i++;
+    return i + ". " + c + "：" + NL + g[c].map(t => "   ● " + t.text + (t.project ? "（" + t.project + "）" : "") + (vals[t.id] ? "：" + NL + "     " + vals[t.id] : "")).join(NL);
+  }).join(NL);
+}
+
+async function viewReportSync(r) {
+  if (!r.tasks.length) { $("#body").innerHTML = `<div class="card empty">這天沒有工作，請先到「今日工作」新增</div>`; return; }
+  $("#body").innerHTML = `<div class="card"><div class="hint">已與「工作進度與日誌整合管理表」的 Tasks_DB 同步。填寫每項工作的實際執行進度後儲存。</div>
+  ${r.tasks.map(t => `<div class="grp" style="margin-top:14px">${t.done ? "✅" : "⬜"} ${esc(t.text)}</div>
+    <div>${t.cat ? `<span class="tag">${esc(t.cat)}</span>` : ""}${t.project ? `<span class="tag p">${esc(t.project)}</span>` : ""}</div>
+    <label>實際執行進度</label><textarea data-p="${t.id}">${esc(t.progress)}</textarea>
+    <label>下週預定／備註</label><input type="text" data-n="${t.id}" value="${esc(t.note)}">`).join("")}
+  <div style="display:flex;gap:8px;margin-top:14px"><button class="btn pri" id="save">儲存全部進度</button><button class="btn" id="copy">複製工作日誌</button></div></div>`;
+  const vals = () => Object.fromEntries(r.tasks.map(t => [t.id, document.querySelector(`[data-p="${t.id}"]`).value.trim()]));
+  $("#save").onclick = async () => {
+    const v = vals(); let n = 0;
+    for (const t of r.tasks) {
+      const note = document.querySelector(`[data-n="${t.id}"]`).value;
+      if (v[t.id] !== t.progress.trim() || note !== t.note) {
+        const x = await api("wb_progress_save", { id: t.id, progress: v[t.id], note }); if (!x.ok) return toast(x.error); n++;
+      }
+    }
+    toast(n ? `已儲存 ${n} 項` : "沒有變更"); go("report");
+  };
+  $("#copy").onclick = async () => {
+    try { await navigator.clipboard.writeText(logText(r.tasks, vals())); toast("已複製"); } catch { toast("此環境無法複製"); }
   };
 }
 
