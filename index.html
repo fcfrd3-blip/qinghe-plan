@@ -51,6 +51,15 @@ label{display:block;font-weight:700;margin:10px 0 4px}
 .center{text-align:center;padding:40px 10px}
 .hist-row{display:flex;gap:6px}
 .grp{font-weight:700;color:var(--navy);margin:12px 0 2px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.seg{display:flex;border:1px solid var(--navy);border-radius:10px;overflow:hidden;flex:none}
+.seg button{border:0;background:#fff;color:var(--navy);padding:7px 12px;cursor:pointer;font-size:14px}
+.seg button.on{background:var(--navy);color:#fff}
+.nav input[type=date]{flex:1;min-width:0;width:auto}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.steps{font-size:13px;color:#889;margin-bottom:6px}
+.opts{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.opts .btn.on{background:var(--navy);color:#fff}
 #qrbox{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:9}
 #qrbox .in{background:#fff;border-radius:14px;padding:20px;text-align:center;max-width:320px;width:86%}
 #qrbox svg,#qrbox img{width:100%;height:auto}
@@ -63,7 +72,7 @@ label{display:block;font-weight:700;margin:10px 0 4px}
 <script>
 const GOOGLE_CLIENT_ID = "327895460986-38ci48449lo052565vbefkkhmvfphk04.apps.googleusercontent.com";
 const API = "https://script.google.com/macros/s/AKfycbwoTJOJ4SVClR-sXCHidHcEGrUYVlUKsVjxEZPkyB5xJGwG1OdWLrePITe9cA61Ga-Slw/exec";
-const VERSION = "5.2";
+const VERSION = "6.0";
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -74,7 +83,7 @@ const monday = s => { const d = parse(s); d.setDate(d.getDate() - ((d.getDay() +
 const WD = ["日","一","二","三","四","五","六"];
 const label = s => { const d = parse(s); return `${d.getMonth()+1}/${d.getDate()}（${WD[d.getDay()]}）`; };
 
-let S = { tab: "today", date: ymd(new Date()), name: "", busy: false };
+let S = { tab: "today", date: ymd(new Date()), name: "", busy: false, mode: localStorage.getItem("wb_mode") || "quick", detail: false };
 let token = "";
 
 function toast(t) { const m = $("#msg"); m.innerHTML = `<span>${esc(t)}</span>`; clearTimeout(toast.t); toast.t = setTimeout(() => m.innerHTML = "", 2200); }
@@ -166,11 +175,11 @@ function shell(inner) {
   const tabs = [["today","今日工作"],["report","每日報告"],["week","每週規劃"],["history","歷史查詢"]];
   const isToday = S.date === ymd(new Date());
   $("#app").innerHTML = `
-  <h1>每日工作台 <small>v${VERSION}</small></h1>
+  <div class="top"><h1>每日工作台 <small>v${VERSION}</small></h1><div class="seg" id="seg"><button data-m="quick" class="${S.mode === "quick" ? "on" : ""}">快速模式</button><button data-m="guide" class="${S.mode === "guide" ? "on" : ""}">引導模式</button></div></div>
   <div class="sub">${esc(S.name)}｜${label(S.date)}${isToday ? "（今天）" : ""}｜<a href="#" onclick="showQR();return false">QR</a>｜<a href="#" onclick="logout();return false">登出</a></div>
   <div class="card nav">
     <button class="btn" id="prev">‹</button>
-    <div class="mid">${label(S.date)}<small>${isToday ? "今天" : S.date}</small></div>
+    <input type="date" id="dp" value="${S.date}">
     <button class="btn" id="next">›</button>
     <button class="btn" id="today">今天</button>
   </div>
@@ -179,6 +188,8 @@ function shell(inner) {
   $("#prev").onclick = () => { S.date = addDays(S.date, S.tab === "week" ? -7 : -1); go(S.tab); };
   $("#next").onclick = () => { S.date = addDays(S.date, S.tab === "week" ? 7 : 1); go(S.tab); };
   $("#today").onclick = () => { S.date = ymd(new Date()); go(S.tab); };
+  $("#dp").onchange = e => { if (e.target.value) { S.date = e.target.value; go(S.tab); } };
+  $("#seg").onclick = e => { const b = e.target.closest("button[data-m]"); if (!b) return; S.mode = b.dataset.m; S.detail = false; localStorage.setItem("wb_mode", S.mode); go("today"); };
   document.querySelector(".tabs").onclick = e => { const b = e.target.closest("button[data-t]"); if (b) go(b.dataset.t); };
 }
 
@@ -198,6 +209,73 @@ const taskHtml = (t, edit = true) => `<div class="task ${t.done ? "done" : ""}" 
   <div class="t">${esc(t.text)}<div>${t.cat ? `<span class="tag">${esc(t.cat)}</span>` : ""}${t.project ? `<span class="tag p">${esc(t.project)}</span>` : ""}</div>${!edit && t.progress ? `<div class="hint">${esc(t.progress)}</div>` : ""}</div>
   ${edit ? `<button class="del" title="刪除">✕</button>` : ""}</div>`;
 
+const CATS = ["自動", "本職工作", "行政事務"], PRIS = ["自動", "高", "中", "低"], NATS = ["例行工作", "新品研發"];
+const optHtml = (arr, v) => arr.map(x => "<option" + (x === v ? " selected" : "") + ">" + x + "</option>").join("");
+
+async function submitAdd(p) {
+  const x = await api("wb_add", Object.assign({ date: S.date }, p));
+  toast(x.ok ? "已新增 " + x.added + " 項" : x.error);
+  if (x.ok) { S.detail = false; go("today"); }
+}
+
+function renderAdd() {
+  const box = $("#addcard");
+  if (S.mode === "guide") return renderGuide(box);
+  const head = "<b>快速新增工作</b>";
+  if (S.detail) {
+    box.innerHTML = head + '<label>工作內容</label><textarea id="d_text" placeholder="例：確認本週排程"></textarea>' +
+      '<div class="row2"><div><label>工作類別</label><select id="d_cat">' + optHtml(CATS) + '</select></div>' +
+      '<div><label>優先順序</label><select id="d_pri">' + optHtml(PRIS) + '</select></div></div>' +
+      '<label>專案名稱（可留空）</label><input type="text" id="d_proj">' +
+      '<div class="row2"><div><label>工作性質</label><select id="d_nat">' + optHtml(NATS) + '</select></div>' +
+      '<div><label>協助同仁</label><input type="text" id="d_help"></div></div>' +
+      '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn pri" id="d_ok">新增</button><button class="btn" id="d_no">取消</button></div>';
+    $("#d_no").onclick = () => { S.detail = false; renderAdd(); };
+    $("#d_ok").onclick = () => {
+      const t = $("#d_text").value.trim(); if (!t) return toast("請輸入工作內容");
+      submitAdd({ text: t, cat: $("#d_cat").value === "自動" ? "" : $("#d_cat").value, pri: $("#d_pri").value === "自動" ? "" : $("#d_pri").value,
+        project: $("#d_proj").value.trim(), nature: $("#d_nat").value, helper: $("#d_help").value.trim() });
+    };
+    return;
+  }
+  box.innerHTML = head + '<textarea id="q" placeholder="輸入要做的事，例：確認本週排程。\n寫成「專案名稱：內容」會歸到該專案；多行＝多項。"></textarea>' +
+    '<div style="display:flex;justify-content:flex-end;margin-top:6px"><button class="btn pri" id="add">新增</button></div>' +
+    '<div class="hint">只要輸入工作內容，分類與專案由系統判斷（提到專案名稱，或寫成「專案名稱：內容」更準）。Enter 送出、Shift+Enter 換行，可一次貼上多行＝多項。</div>' +
+    '<button class="btn" id="more" style="margin-top:6px">＋ 詳細新增（自訂所有欄位）</button>';
+  const send = () => { const v = $("#q").value.trim(); if (!v) return toast("請輸入工作內容"); submitAdd({ text: v }); };
+  $("#add").onclick = send;
+  $("#q").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
+  $("#more").onclick = () => { S.detail = true; renderAdd(); };
+}
+
+function renderGuide(box) {
+  const G = { text: "", cat: "自動", project: "", pri: "自動" };
+  let step = 0;
+  const pick = (arr, key) => '<div class="opts">' + arr.map(x => '<button class="btn' + (G[key] === x ? " on" : "") + '" data-k="' + key + '" data-v="' + x + '">' + x + "</button>").join("") + "</div>";
+  const save = () => { const t = $("#g_text"), p = $("#g_proj"); if (t) G.text = t.value; if (p) G.project = p.value; };
+  const draw = () => {
+    const titles = ["① 要做什麼？", "② 工作類別", "③ 屬於哪個專案？", "④ 優先順序", "⑤ 確認並新增"];
+    let body = "";
+    if (step === 0) body = '<textarea id="g_text" placeholder="例：確認本週排程">' + esc(G.text) + "</textarea>";
+    if (step === 1) body = pick(CATS, "cat") + '<div class="hint">選「自動」由系統判斷</div>';
+    if (step === 2) body = '<input type="text" id="g_proj" value="' + esc(G.project) + '" placeholder="專案名稱，沒有可留空">';
+    if (step === 3) body = pick(PRIS, "pri");
+    if (step === 4) body = '<div class="hint">工作：<b>' + esc(G.text) + "</b><br>類別：" + G.cat + "｜專案：" + esc(G.project || "（無）") + "｜優先：" + G.pri + "</div>";
+    box.innerHTML = '<div class="steps">引導新增　第 ' + (step + 1) + " / 5 步</div><b>" + titles[step] + "</b>" + body +
+      '<div style="display:flex;gap:8px;margin-top:12px">' + (step ? '<button class="btn" id="g_back">上一步</button>' : "") +
+      '<button class="btn pri" id="g_next">' + (step === 4 ? "新增" : "下一步") + "</button></div>";
+    box.querySelectorAll("[data-k]").forEach(bt => bt.onclick = () => { G[bt.dataset.k] = bt.dataset.v; draw(); });
+    const bk = $("#g_back"); if (bk) bk.onclick = () => { save(); step--; draw(); };
+    $("#g_next").onclick = () => {
+      save();
+      if (step === 0 && !G.text.trim()) return toast("請輸入工作內容");
+      if (step === 4) return submitAdd({ text: G.text.trim(), cat: G.cat === "自動" ? "" : G.cat, pri: G.pri === "自動" ? "" : G.pri, project: G.project.trim() });
+      step++; draw();
+    };
+  };
+  draw();
+}
+
 async function viewToday() {
   const r = await api("wb_today", { date: S.date });
   if (!r.ok) throw new Error(r.error);
@@ -206,16 +284,10 @@ async function viewToday() {
   $("#body").innerHTML = `
   <div class="card prog"><div><div class="hint" style="margin:0">今日完成率</div><div class="pct">${pct}%</div></div>
     <div class="bar"><i style="width:${pct}%"></i></div><div>已完成 <b>${done}</b> / ${total}</div></div>
-  <div class="card"><b>快速新增工作</b>
-    <textarea id="q" placeholder="輸入要做的事，例：確認本週排程。\n寫成「專案名稱：內容」會歸到該專案；多行＝多項。"></textarea>
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><span class="hint">分類由系統依關鍵字判斷</span><button class="btn pri" id="add">新增</button></div></div>
+  <div class="card" id="addcard"></div>
   ${r.carry.length ? `<div class="card carry"><span>前幾天還有 <b>${r.carry.length}</b> 項未完成的工作</span><button class="btn pri sm" id="carry">帶入今天</button></div>` : ""}
   <div class="card" id="list">${total ? r.tasks.map(t => taskHtml(t)).join("") : `<div class="empty">今天還沒有工作，先新增一項吧</div>`}</div>`;
-  $("#add").onclick = async () => {
-    const v = $("#q").value.trim(); if (!v) return toast("請輸入工作內容");
-    const x = await api("wb_add", { date: S.date, text: v });
-    toast(x.ok ? `已新增 ${x.added} 項` : x.error); go("today");
-  };
+  renderAdd();
   const c = $("#carry");
   if (c) c.onclick = async () => {
     const x = await api("wb_carry", { date: S.date, ids: r.carry.map(t => t.id).join(",") });
