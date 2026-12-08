@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#245a91">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<title>每日工作台 V3.0</title>
+<title>每日工作台 V3.1</title>
 <style>
 :root{--bg:#f1f5f9;--card:#fff;--ink:#17304a;--sub:#53677b;--line:#d5dee8;--brand:#245a91;--brand-d:#1b456f;--ok:#1f7a4d;--okbg:#e4f4ec;--warn:#8a5a00;--warnbg:#fff3d6;--bad:#a12626;--badbg:#fde8e8;--soft:#eaf1f8}
 *{box-sizing:border-box}
@@ -136,13 +136,20 @@ section.card,.card{background:var(--card);border-radius:12px;padding:14px;margin
 </head>
 <body>
 <div class="wrap login" id="login" hidden>
-  <h1>每日工作台<span class="ver">V3.0</span></h1>
+  <h1>每日工作台<span class="ver">V3.1</span></h1>
   <p class="hint" id="loginMsg">請用 Google 帳號登入</p>
   <div id="gbtn"></div>
 </div>
+<div class="wrap login" id="setup" hidden>
+  <h1>每日工作台<span class="ver">V3.1</span></h1>
+  <p class="hint">第一次使用：請貼上你自己的「後端網址」（試算表 Apps Script 部署後的網址，結尾是 /exec）。每個人的資料只會寫進自己的試算表。</p>
+  <input id="apiIn" type="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" style="width:100%;max-width:520px;padding:12px;border:1px solid #c9d3df;border-radius:10px;font-size:15px;margin-top:14px">
+  <p class="hint" id="apiMsg" style="color:#b3261e"></p>
+  <button id="apiOk" type="button" class="primary" style="margin-top:10px;padding:11px 22px;border:0;border-radius:10px;background:#1F4E79;color:#fff;font-size:16px">儲存並繼續</button>
+</div>
 <div class="wrap" id="main" hidden>
   <div class="top">
-    <h1>每日工作台<span class="ver">V3.0</span></h1>
+    <h1>每日工作台<span class="ver">V3.1</span></h1>
     <div class="seg" role="group" aria-label="操作模式">
       <button id="mQuick" type="button" aria-pressed="false" title="資深員工：精簡畫面、快速輸入">快速模式</button>
       <button id="mGuide" type="button" aria-pressed="true" title="新進員工：顯示填寫說明與範例">引導模式</button>
@@ -228,7 +235,7 @@ section.card,.card{background:var(--card);border-radius:12px;padding:14px;margin
       <p class="hint">TDL 依類別與專案分組；工作日誌為信件格式，以預定事項為標題、列出實際進度。內容可直接在上方修改。按「電腦版 Outlook 草稿」會下載一個 .eml 檔，雙擊即可在電腦的 Outlook 開啟成草稿（保留粗體與項目符號）；「Outlook 網頁版草稿」會開啟網頁版新郵件並複製報告，請在草稿內按 Ctrl+V 貼上。Teams 一鍵發布需另行授權，目前尚未串接。</p>
     </div>
   </div>
-  <p class="foot"><a href="#" id="lnkQR">手機掃描 QR</a>｜<a href="#" id="lnkOut">登出</a></p>
+  <p class="foot"><a href="#" id="lnkQR">手機掃描 QR</a>｜<a href="#" id="lnkApi">更換後端網址</a>｜<a href="#" id="lnkOut">登出</a></p>
 </div>
 
 <!-- 編輯視窗 -->
@@ -255,18 +262,24 @@ const md=s=>{const d=pd(s);return (d.getUTCMonth()+1)+'/'+d.getUTCDate()};
 const fmt=s=>md(s)+'（'+DOW[pd(s).getUTCDay()]+'）';
 const monday=s=>{const w=pd(s).getUTCDay();return addD(s,w===0?-6:1-w)};
 const GOOGLE_CLIENT_ID='327895460986-38ci48449lo052565vbefkkhmvfphk04.apps.googleusercontent.com';
-const API='https://script.google.com/macros/s/AKfycbz24qMswcU_LI4ToOrJdnfl-meT8CDFG1IYfOmOBFfQeMj0vcO4bfhnMgmJqWhcoZkR/exec';
+const API_RE=/^https:\/\/script\.google\.com\/macros\/(?:u\/\d+\/)?s\/[\w-]+\/exec$/;
+let API=(()=>{const m=location.search.match(/[?&]api=([^&#]+)/);if(m){try{const u=decodeURIComponent(m[1]);if(API_RE.test(u))store.set('tdl_api',u)}catch(e){}}return store.get('tdl_api')||''})();
+function setManifest(){if(!API)return;try{const base=location.origin+location.pathname.replace(/[^/]*$/,'');const mf={name:'每日工作台',short_name:'工作台',start_url:base+'?api='+encodeURIComponent(API),scope:base,display:'standalone',background_color:'#f4f7fb',theme_color:'#1F4E79',icons:[{src:base+'icon.svg',sizes:'any',type:'image/svg+xml',purpose:'any maskable'}]};
+  document.querySelector('link[rel=manifest]').href=URL.createObjectURL(new Blob([JSON.stringify(mf)],{type:'application/manifest+json'}))}catch(e){}}
+function showSetup(note){$('main').hidden=true;$('login').hidden=true;$('setup').hidden=false;$('apiMsg').textContent=note||'';$('apiIn').value=API}
+$('apiOk').onclick=()=>{const u=$('apiIn').value.trim();if(!API_RE.test(u))return($('apiMsg').textContent='網址格式不對：要以 https://script.google.com/macros/s/ 開頭、/exec 結尾');
+  API=u;store.set('tdl_api',u);store.del('wb_token');token='';$('setup').hidden=true;setManifest();showLogin()};
 let token='';
 const call=(fn,...a)=>fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn:fn,args:a,id_token:token})})
-  .then(r=>r.json()).then(j=>{if(j.ok)return j.data;if(j.code==='unauthorized'){store.del('wb_token');token='';showLogin(j.error);}throw new Error(j.error||'發生未知錯誤')});
+  .then(r=>r.json()).then(j=>{if(j.ok)return j.data;if(j.code==='unauthorized'||j.code==='forbidden'){store.del('wb_token');token='';showLogin(j.error);}throw new Error(j.error||'發生未知錯誤')});
 const jwtExp=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp*1000}catch(e){return 0}};
-function showLogin(note){$('main').hidden=true;$('login').hidden=false;$('loginMsg').textContent=note||'請用 Google 帳號登入';
+function showLogin(note){$('setup').hidden=true;$('main').hidden=true;$('login').hidden=false;$('loginMsg').textContent=note||'請用 Google 帳號登入';
   const initG=()=>{if(!window.google||!google.accounts)return setTimeout(initG,200);
     google.accounts.id.initialize({client_id:GOOGLE_CLIENT_ID,auto_select:true,callback:r=>{token=r.credential;store.set('wb_token',token);startApp()}});
     $('gbtn').replaceChildren();google.accounts.id.renderButton($('gbtn'),{theme:'outline',size:'large',text:'signin_with',locale:'zh-TW'})};initG()}
 function logout(){store.del('wb_token');token='';if(window.google&&google.accounts)google.accounts.id.disableAutoSelect();showLogin()}
 function loadQR(){return new Promise((ok,no)=>{if(window.qrcode)return ok();const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';sc.onload=ok;sc.onerror=()=>no(new Error('QR 元件載入失敗'));document.head.appendChild(sc)})}
-async function showQR(){const url=location.origin+location.pathname;try{await loadQR()}catch(e){return toast(e.message)}
+async function showQR(){const url=location.origin+location.pathname+(API?'?api='+encodeURIComponent(API):'');try{await loadQR()}catch(e){return toast(e.message)}
   const q=qrcode(0,'M');q.addData(url);q.make();const box=h('div',{id:'qrbox'});box.innerHTML='<div class="in"><b>每日工作台</b><div style="margin:10px 0">'+q.createSvgTag({cellSize:6,margin:2,scalable:true})+'</div><div class="u"></div><div class="hint">用手機相機掃描即可開啟，再「加到主畫面」</div><button id="qrclose" type="button">關閉</button></div>';
   box.querySelector('.u').textContent=url;box.onclick=e=>{if(e.target===box||e.target.id==='qrclose')box.remove()};document.body.append(box)}
 const msgOf=e=>String((e&&e.message)||e||'發生未知錯誤').replace(/^Error:\s*/,'');
@@ -491,9 +504,10 @@ $('rEml').onclick=()=>{const to=$('rTo').value.split(/[;,；，\s]+/).filter(Boo
   const url=URL.createObjectURL(new Blob([eml],{type:'message/rfc822'}));const a=h('a',{href:url,download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
   toast('✓ 已下載「'+name+'」，請雙擊它（或在下載列點開），會在電腦版 Outlook 開啟成草稿')};
 /* ── 啟動 ── */
-$('lnkQR').onclick=e=>{e.preventDefault();showQR()};$('lnkOut').onclick=e=>{e.preventDefault();logout()};
+$('lnkQR').onclick=e=>{e.preventDefault();showQR()};$('lnkOut').onclick=e=>{e.preventDefault();logout()};$('lnkApi').onclick=e=>{e.preventDefault();showSetup()};
 function startApp(){$('login').hidden=true;$('main').hidden=false;status('讀取中…');load('').then(()=>{if(S.view)checkDraft()})}
 (function init(){const m=store.get('tdl3_mode');setMode(m==='quick'?'quick':'guide');const q=store.get('tdl3_quick');if(q){$('qa').value=q;autoGrow()}
+  if(!API){showSetup();return}setManifest();
   const t=store.get('wb_token');if(t&&jwtExp(t)>Date.now()+60000){token=t;startApp()}else showLogin()})();
 </script>
 </body>
