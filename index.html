@@ -51,6 +51,10 @@ label{display:block;font-weight:700;margin:10px 0 4px}
 .center{text-align:center;padding:40px 10px}
 .hist-row{display:flex;gap:6px}
 .grp{font-weight:700;color:var(--navy);margin:12px 0 2px}
+#qrbox{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:9}
+#qrbox .in{background:#fff;border-radius:14px;padding:20px;text-align:center;max-width:320px;width:86%}
+#qrbox svg,#qrbox img{width:100%;height:auto}
+#qrbox .u{font-size:12px;color:#667;word-break:break-all;margin:8px 0}
 </style>
 </head>
 <body>
@@ -59,7 +63,7 @@ label{display:block;font-weight:700;margin:10px 0 4px}
 <script>
 const GOOGLE_CLIENT_ID = "327895460986-38ci48449lo052565vbefkkhmvfphk04.apps.googleusercontent.com";
 const API = "https://script.google.com/macros/s/AKfycbwoTJOJ4SVClR-sXCHidHcEGrUYVlUKsVjxEZPkyB5xJGwG1OdWLrePITe9cA61Ga-Slw/exec";
-const VERSION = "5.0";
+const VERSION = "5.1";
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -99,6 +103,27 @@ function showLogin(note) {
     google.accounts.id.renderButton($("#gbtn"), { theme: "outline", size: "large", text: "signin_with", locale: "zh-TW" });
   };
   init();
+}
+
+function loadQR() {
+  return new Promise((ok, no) => {
+    if (window.qrcode) return ok();
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js";
+    sc.onload = ok; sc.onerror = () => no(new Error("QR 元件載入失敗"));
+    document.head.appendChild(sc);
+  });
+}
+async function showQR() {
+  const url = location.origin + location.pathname;
+  try { await loadQR(); } catch (e) { return toast(e.message); }
+  const q = qrcode(0, "M"); q.addData(url); q.make();
+  const box = document.createElement("div"); box.id = "qrbox";
+  box.innerHTML = `<div class="in"><b>每日工作台</b><div style="margin:10px 0">${q.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div>
+    <div class="u">${esc(url)}</div><div class="hint">用手機相機掃描即可開啟，再「加到主畫面」</div>
+    <button class="btn pri" id="qrclose">關閉</button></div>`;
+  box.onclick = e => { if (e.target === box || e.target.id === "qrclose") box.remove(); };
+  document.body.appendChild(box);
 }
 
 function logout() {
@@ -142,7 +167,7 @@ function shell(inner) {
   const isToday = S.date === ymd(new Date());
   $("#app").innerHTML = `
   <h1>每日工作台 <small>v${VERSION}</small></h1>
-  <div class="sub">${esc(S.name)}｜${label(S.date)}${isToday ? "（今天）" : ""}｜<a href="#" onclick="logout();return false">登出</a></div>
+  <div class="sub">${esc(S.name)}｜${label(S.date)}${isToday ? "（今天）" : ""}｜<a href="#" onclick="showQR();return false">QR</a>｜<a href="#" onclick="logout();return false">登出</a></div>
   <div class="card nav">
     <button class="btn" id="prev">‹</button>
     <div class="mid">${label(S.date)}<small>${isToday ? "今天" : S.date}</small></div>
