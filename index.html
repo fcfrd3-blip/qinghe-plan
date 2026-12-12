@@ -80,6 +80,9 @@ section.card,.card{background:var(--card);border-radius:12px;padding:14px;margin
 .prog.none{color:var(--warn);font-style:italic}
 .edit-btn{background:#fff;color:var(--brand);border:2px solid var(--brand);border-radius:8px;min-height:40px;padding:6px 14px;font-weight:700}
 .edit-btn:hover{background:var(--soft)}
+.del-btn{background:#fff;color:var(--bad);border:2px solid var(--bad);border-radius:8px;min-height:40px;padding:6px 14px;font-weight:700}
+.del-btn:hover{background:var(--badbg)}
+.card-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .empty{text-align:center;color:var(--sub);padding:22px 10px}
 .week{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
 .day{background:var(--card);border-radius:12px;padding:10px;min-height:120px;cursor:pointer;border:2px solid transparent;box-shadow:0 1px 2px rgba(23,48,74,.08);text-align:left;color:var(--ink);font-weight:400}
@@ -343,10 +346,14 @@ function taskCard(t){const pr=t.v[3],done=t.s===1;
         t.s===2?h('span',{class:'tag warn',text:'已延續到後續日期'}):null,
         done?h('span',{class:'tag ok',text:'已完成'}):null),
       (()=>{const p=t.v[4]&&t.v[4]!=='已完成'?t.v[4]:'';return h('div',{class:'prog'+(p?'':' none'),text:p?'進度：'+p:'尚未回報進度'})})(),
-      h('div',{style:'margin-top:8px'},h('button',{class:'edit-btn',type:'button',text:'✎ 更新進度／編輯','aria-label':'更新進度或編輯：'+t.v[2],onclick:e=>{e.stopPropagation();openEd(t)}}))))}
+      h('div',{class:'card-acts'},
+        h('button',{class:'edit-btn',type:'button',text:'✎ 更新進度／編輯','aria-label':'更新進度或編輯：'+t.v[2],onclick:e=>{e.stopPropagation();openEd(t)}}),
+        h('button',{class:'del-btn',type:'button',text:'🗑 刪除','aria-label':'刪除：'+t.v[2],onclick:e=>{e.stopPropagation();delTask(t)}}))))}
 function toggle(t){const was={s:t.s,f:t.v[4]},to=t.s===1?0:1;t.s=to;if(to===0&&t.v[4]==='已完成')t.v[4]='';
   syncWeek(t);renderSum();renderList();renderWeek();
   call('tdlSetDone',{id:t.id,done:to===1}).then(r=>{t.s=r.s;t.v=r.v;syncWeek(t);renderSum();renderList();renderWeek();if(to===1)toast('✓ 已標示完成',(r.v[4]&&r.v[4]!=='已完成')?null:'補充進度',()=>openEd(t))}).catch(e=>{t.s=was.s;t.v[4]=was.f;syncWeek(t);renderSum();renderList();renderWeek();fail(e)})}
+function delTask(t){if(!confirm('確定要刪除這項工作嗎？（會同步從試算表刪除整列，無法復原）\n\n'+t.v[2]))return;
+  mut('tdlDelete',{id:t.id,viewDate:S.date})}
 function syncWeek(t){S.view.week.forEach(d=>d.tasks.forEach(x=>{if(x.id===t.id)x.s=t.s}))}
 function renderWeek(){const v=S.view,ws=monday(S.date);$('wLabel').textContent=md(ws)+' ～ '+md(addD(ws,6));
   $('week').replaceChildren(...v.week.map(d=>{const n=d.tasks.filter(t=>t.s!==2),dn=n.filter(t=>t.s===1).length,wk=[0,6].includes(pd(d.date).getUTCDay());
@@ -390,6 +397,10 @@ function openEd(task,draft){if(S.ed)return;const v=S.view,isNew=!task,base=isNew
   const err=h('div',{class:'errbox',id:'edErr',role:'alert'});
   const save=h('button',{type:'button',text:isNew?'新增':'儲存',class:'grow'});
   const cancel=h('button',{type:'button',class:'ghost',text:'取消'});
+  const del=isNew?null:h('button',{type:'button',class:'del-btn',text:'🗑 刪除',onclick:()=>{if(!confirm('確定要刪除這項工作嗎？（會同步從試算表刪除整列，無法復原）\n\n'+task.v[2]))return;
+    save.disabled=true;cancel.disabled=true;del.disabled=true;del.textContent='刪除中…';showErr('');
+    call('tdlDelete',{id:task.id,viewDate:S.date}).then(r=>{closeEd(false);store.del('tdl3_draft');apply(r)})
+      .catch(e=>{save.disabled=false;cancel.disabled=false;del.disabled=false;del.textContent='🗑 刪除';showErr('刪除失敗：'+msgOf(e))})}});
   const conf=h('div',{class:'notice',hidden:true},h('div',{text:'有尚未儲存的修改，確定放棄嗎？'}),h('div',{class:'acts'},
     h('button',{type:'button',class:'small',text:'放棄修改',onclick:()=>closeEd(true)}),h('button',{type:'button',class:'small ghost',text:'繼續編輯',onclick:()=>{conf.hidden=true}})));
   const tryClose=()=>{if(dirty())conf.hidden=false;else closeEd(true)};
@@ -403,7 +414,7 @@ function openEd(task,draft){if(S.ed)return;const v=S.view,isNew=!task,base=isNew
     h('div',{class:'fld'},h('label',{for:'f1',text:'工作主題／專案'}),F[1],dl,hint('從清單選擇；不確定可先留空，之後再補。')),
     h('div',{class:'fld'},h('label',{for:'f4',text:'實際執行進度'}),F[4],hint('寫「做到哪裡、結果如何」。例：已完成、卡在等廠商回覆。')),
     h('div',{class:'fld'},h('label',{for:'f5',text:'下階段工作備註'}),F[5],hint('下一步要做什麼、要追蹤誰。')),
-    more,copyBox,h('div',{class:'btns'},save,cancel));
+    more,copyBox,h('div',{class:'btns'},save,cancel,del));
   $('ov').classList.add('on');setTimeout(()=>F[2].focus(),50);
   const onInput=()=>{if(S.draftT)clearTimeout(S.draftT);S.draftT=setTimeout(saveDraft,400)};
   $('sheet').addEventListener('input',onInput);$('sheet').addEventListener('change',onInput);
