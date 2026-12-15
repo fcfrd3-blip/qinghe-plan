@@ -407,7 +407,7 @@ function openEd(task,draft){if(S.ed)return;const v=S.view,isNew=!task,base=isNew
     h('button',{type:'button',class:'small',text:'放棄修改',onclick:()=>closeEd(true)}),h('button',{type:'button',class:'small ghost',text:'繼續編輯',onclick:()=>{conf.hidden=true}})));
   const tryClose=()=>{if(dirty())conf.hidden=false;else closeEd(true)};
   cancel.onclick=tryClose;ed.tryClose=tryClose;
-  F[1].addEventListener('change',()=>{const pj=v.projects.find(p=>p.n===F[1].value);if(pj&&!F[3].value&&pj.p&&isNew){/* 新增時以專案預設為準，保持空白由後端帶入 */}});
+  F[1].addEventListener('change',()=>{const pj=v.projects.find(p=>p.n===F[1].value);if(pj&&isNew){if(CATS.includes(pj.c))F[0].value=pj.c;F[3].value=pj.p||'中'}});
   const copyBox=isNew?null:h('details',null,h('summary',{text:'複製這項工作到另一天'}),h('div',{class:'row2'},h('input',{id:'fcp',type:'date',value:addD(task.date,1),style:'width:170px'}),
     h('button',{type:'button',class:'ghost small',text:'複製',onclick:()=>{const d=$('fcp').value;if(!d)return;closeEd(false);review32([{v:[...task.v.slice(0,4),'','',task.v[6],task.v[7]]}],d)}})));
   $('sheet').replaceChildren(h('h2',{id:'edTitle'},isNew?'新增工作':'更新工作',h('button',{type:'button',class:'ghost small',text:'✕',onclick:tryClose,'aria-label':'關閉'})),
@@ -464,7 +464,7 @@ $('wPrev').onclick=()=>go(addD(S.date,-7));$('wNext').onclick=()=>go(addD(S.date
 $('qaGo').onclick=qaSend;
 $('qa').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();qaSend()}});
 $('qa').addEventListener('input',()=>{autoGrow();store.set('tdl3_quick/'+API,$('qa').value)});
-$('detailNew').onclick=()=>S.view&&openEd(null);
+$('detailNew').onclick=()=>S.view&&(S.view.projects.length?openEd(null):newProject32());
 $('sq').addEventListener('input',()=>{clearTimeout(sT);sT=setTimeout(doSearch,350)});
 $('rTdl').onclick=()=>setKind('tdl');$('rLog').onclick=()=>setKind('log');
 $('report').addEventListener('input',()=>{S.rEdited=true;put32('report/'+S.date+'/'+S.rKind,reportText())});
@@ -551,6 +551,7 @@ function parse32(s){
  return !text||text==='暫無'||/^\d+\/\d+.*TDL$/i.test(text)?[]:[{text,cat}]})
 }
 async function qaSend(){
+ if(!S.view)return;if(!S.view.projects.length)return newProject32()
  const raw=$('qa').value,lines=parse32(raw)
  if(!lines.length||lines.length>30)return toast('請輸入 1 至 30 項工作')
  $('qaGo').disabled=true
@@ -566,19 +567,27 @@ function review32(rows,date,raw){
  const sel=f[i]=h('select',{disabled:!!it.orig?.[i]},h('option',{value:'',text:'請選擇'}),...opts.map(x=>h('option',{value:x,text:x})));sel.value=v[i]
  card.append(h('label',{},label,sel))
  }
- f[1].onchange=()=>{if(!f[3].disabled)f[3].value=S.view.projects.find(x=>x.n===f[1].value)?.p||'中'}
+ f[1].onchange=()=>{const project=S.view.projects.find(x=>x.n===f[1].value);if(!f[0].disabled&&CATS.includes(project?.c))f[0].value=project.c;if(!f[3].disabled)f[3].value=S.view.projects.find(x=>x.n===f[1].value)?.p||'中'}
  fields.push(()=>{if(!check.checked)return null;for(const i in f){if(!f[i].value)throw Error('請確認「'+v[2]+'」的'+(i==='1'?'專案':'分類資料'));v[i]=f[i].value}return {...it,v}})
  box.append(card)}
- pop32('確認工作與專案',box,act32('確認寫入',async()=>{
- let items=fields.map(x=>x()).filter(Boolean);if(!items.length)throw Error('請先勾選')
+ pop32('確認工作與專案',h('p',{text:'共 '+rows.length+' 筆，每次最多勾選 30 筆。'}),box,act32('確認寫入',async()=>{
+ let items=fields.map(x=>x()).filter(Boolean);if(!items.length||items.length>30)throw Error('請勾選 1 至 30 筆')
  const r=await rpc32('batch',{items,date});$('review').close();if(raw&&raw===$('qa').value){$('qa').value='';store.del('tdl3_quick/'+API);autoGrow()}apply(r);toast('已儲存 '+items.length+' 筆')}))
 }
 function order32(){
  const ids=get32('order/'+S.date,[]),pos=t=>ids.includes(t.id)?ids.indexOf(t.id):1e6
  S.view.day.sort((a,b)=>pos(a)-pos(b))
 }
+function newProject32(){
+ const name=h('input',{placeholder:'例如：新品打樣',maxlength:80}),cat=h('select',{},...CATS.map(text=>h('option',{text}))),priority=h('select',{},...PRIS.map(text=>h('option',{text})))
+ priority.value='中'
+ pop32('新增專案',h('label',{},'標準專案名稱',name),h('label',{},'工作類別',cat),h('label',{},'預設優先順序',priority),h('p',{text:'儲存後會在這份試算表的專案清單建立進行中專案。'}),act32('建立專案',async()=>{
+ if(!name.value.trim())throw Error('請輸入專案名稱')
+ const r=await rpc32('project',{name:name.value,cat:cat.value,priority:priority.value});$('review').close();apply(r);toast('已建立專案，請繼續新增工作')
+ }))
+}
 function extras32(){
- $('tools32').replaceChildren(act32('重新同步',()=>load(S.date)),act32('待補 '+S.view.missing+' 筆',async()=>review32(await rpc32('gaps'),S.date)),act32('回收桶',async()=>pop32('回收桶',...(await rpc32('bin')).map(t=>act32('復原 · '+t.title,async()=>{apply(await rpc32('restore',{id:t.id}));$('review').close()})))))
+ $('tools32').replaceChildren(act32(S.view.projects.length?'＋ 新增專案':'首次使用 · 建立第一個專案',newProject32),act32('重新同步',()=>load(S.date)),act32('待補 '+S.view.missing+' 筆',async()=>review32(await rpc32('gaps'),S.date)),act32('回收桶',async()=>pop32('回收桶',...(await rpc32('bin')).map(t=>act32('復原 · '+t.title,async()=>{apply(await rpc32('restore',{id:t.id}));$('review').close()})))))
  const res=get32('fav',[]),box=$('fav32');box.replaceChildren()
  res.forEach((x,i)=>{
  const d=pd(S.date),start=pd(x.date),due=S.date>=x.date&&(x.rule==='每天'||x.rule==='每週'&&d.getUTCDay()===start.getUTCDay()||x.rule==='每月'&&d.getUTCDate()===start.getUTCDate())
